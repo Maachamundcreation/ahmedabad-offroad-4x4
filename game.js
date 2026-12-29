@@ -747,6 +747,7 @@ const state = {
 const input = { left: false, right: false, gas: false, brake: false };
 
 function bindHoldButton(el, key) {
+  if (!el) return;
   const active = new Set();
   const set = (on) => { input[key] = on; el.classList.toggle('pressed', on); };
   el.addEventListener('pointerdown', (e) => {
@@ -766,6 +767,7 @@ bindHoldButton($('btnGas'), 'gas');
 bindHoldButton($('btnBrake'), 'brake');
 
 function bindTapButton(el, fn) {
+  if (!el) return;
   el.addEventListener('pointerdown', (e) => { e.preventDefault(); fn(); });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
 }
