@@ -567,13 +567,43 @@ function buildRoadDecals() {
     const z = z1 + dz * t + (dx / len) * lateral;
     const kind = kindNames[Math.floor(rand() * kindNames.length)];
     const decal = new THREE.Mesh(geo, kinds[kind]);
-    const size = 6 + rand() * 9;
+    const size = 6 + rand() * 11;
     decal.scale.set(size, size * (0.65 + rand() * 0.6), 1);
     decal.rotation.x = -Math.PI / 2;
     decal.rotation.z = Math.atan2(dx, dz) + (rand() - 0.5) * (kind === 'wet' || kind === 'patch' ? 3.1 : 0.7);
     decal.position.set(x, 0.085, z);
-    decal.renderOrder = 1;
+    decal.renderOrder = 2;
     scene.add(decal);
+  }
+  // Macro variation overlay: one long, non-repeating blotch strip per road
+  // segment laid over the tile, so even top-down the repetition disappears.
+  const macroTex = canvasTexture(256, 1024, (g) => {
+    g.clearRect(0, 0, 256, 1024);
+    let seed = 424242;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    for (let i = 0; i < 90; i++) {
+      const x = rnd() * 256, y = rnd() * 1024, r = 40 + rnd() * 130;
+      const dark = rnd() > 0.45;
+      const grad = g.createRadialGradient(x, y, 0, x, y, r);
+      grad.addColorStop(0, dark ? 'rgba(8,10,13,0.20)' : 'rgba(168,174,180,0.13)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad;
+      g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    }
+  });
+  const macroMat = new THREE.MeshStandardMaterial({
+    map: macroTex, transparent: true, roughness: 0.9, envMapIntensity: 0.4,
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+  });
+  for (const [x1, z1, x2, z2, w] of segments) {
+    const dx = x2 - x1, dz = z2 - z1;
+    const strip = new THREE.Mesh(geo, macroMat);
+    strip.scale.set(w, Math.hypot(dx, dz), 1);
+    strip.rotation.x = -Math.PI / 2;
+    strip.rotation.z = Math.atan2(dx, dz);
+    strip.position.set((x1 + x2) / 2, 0.08, (z1 + z2) / 2);
+    strip.renderOrder = 1;
+    scene.add(strip);
   }
 }
 buildRoads();
