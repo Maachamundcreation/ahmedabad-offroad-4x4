@@ -92,3 +92,11 @@ python3 -m http.server 8000
 
 Then open `http://localhost:8000` (a server is needed because ES modules
 don't load from `file://`).
+
+## Custom car model (.glb)
+
+Provide a `.glb` car model and it can replace the procedural player car:
+place it in the repo root as `car.glb` and set `CUSTOM_CAR_MODEL = 'car.glb'`
+in `game.js`, or open the game with `?car=<model-url>`. The model is
+scaled to ~4.9 m, grounded on its tyres, and keeps the contact shadows
+and headlight beam.
