@@ -25,6 +25,10 @@ You can also use **Add to Home Screen** in your mobile browser — the included
 - **SG Highway** and **SP Ring Road** — connected road loops with English/Gujarati
   signboards (Riverfront / રિવરફ્રન્ટ, SG Highway / એસ.જી. હાઇવે, SP Ring Road, Bopal Off-Road / બોપલ)
 - **Bopal dirt hills** — bumpy ramps, slopes and mud pits
+- **Real-depth asphalt** — procedural colour + normal + roughness maps repeated
+  along every road: cracks, worn lane paint, dark tyre marks and wet patches
+  with low roughness that catch the light, plus scattered road decals so the
+  texture repetition stays hidden
 - **HDR lighting presets ☀️/🌅/🌧️** — ACES filmic tone mapping + PMREM environment
   (1K HDRI with procedural HDR sky fallback) and PBR materials: glossy clearcoat SUV
   paint, reflective river/mud puddles, semi-metallic Atal Bridge steel
