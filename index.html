@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b3d2e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Ahmedabad Off-Road 4x4</title>
+<meta name="description" content="Mobile-first 3D off-road driving game in Ahmedabad: Sabarmati Riverfront, Atal Bridge, SG Highway, SP Ring Road and Bopal dirt hills.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+
+<!-- Rotate overlay (portrait phones) -->
+<div id="rotateOverlay" aria-hidden="true">
+  <div class="rotate-card">
+    <div class="rotate-phone">📱</div>
+    <h2>Rotate your phone</h2>
+    <p>Ahmedabad Off-Road 4x4 is best in <b>landscape mode</b>.<br>ફોનને આડો ફેરવો</p>
+  </div>
+</div>
+
+<!-- Start screen -->
+<div id="startScreen">
+  <div class="start-card">
+    <div class="start-badge">SABARMATI • ATAL BRIDGE • BOPAL HILLS</div>
+    <h1>Ahmedabad<br><span>Off-Road 4x4</span></h1>
+    <p class="start-sub">Drive the Amdavad 4x4 across the Riverfront, muddy Sabarmati riverbed, SG Highway, SP Ring Road and Bopal dirt hills. Clear all <b>10 checkpoints</b>!</p>
+    <button id="startBtn" type="button">▶ &nbsp;START ENGINE</button>
+    <p class="start-hint">📱 Touch: steer ◀ ▶ &nbsp;•&nbsp; GAS / BRAKE &nbsp;•&nbsp; 4WD for mud<br>⌨️ Desktop: WASD / Arrows, Space = brake, C = camera, F = 4WD, R = winch, M = monsoon</p>
+  </div>
+</div>
+
+<!-- Finish screen -->
+<div id="finishScreen" class="hidden">
+  <div class="start-card">
+    <div class="start-badge">🏆 MISSION COMPLETE</div>
+    <h1>Badha Checkpoint<br><span>Pura!</span></h1>
+    <p class="start-sub">Your time: <b id="finishTime">0:00.0</b></p>
+    <button id="againBtn" type="button">↻ &nbsp;PLAY AGAIN</button>
+    <button id="freeRoamBtn" type="button" class="ghost-btn">Free Roam Continue</button>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="topLeft" class="hud-panel">
+    <div id="missionBox">🏁 <span id="checkpointCount">0 / 10</span></div>
+    <div id="timerBox">⏱ <span id="timer">0:00.0</span></div>
+    <div id="nextBox">➤ <span id="nextInfo">Riverfront</span></div>
+    <div id="surfaceBox">Surface: <span id="surfaceName">Asphalt</span></div>
+  </div>
+
+  <div id="topRight">
+    <canvas id="minimap" width="150" height="150"></canvas>
+    <div id="topButtons">
+      <button id="cameraBtn" class="icon-btn" type="button" title="Camera">📷</button>
+      <button id="rainBtn" class="icon-btn" type="button" title="Monsoon mode">🌧️</button>
+      <button id="soundBtn" class="icon-btn" type="button" title="Engine sound">🔊</button>
+      <button id="headlightBtn" class="icon-btn" type="button" title="Headlights">💡</button>
+    </div>
+    <div id="fpsBox"><span id="fps">60</span> FPS</div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+  <div id="centerMsg" class="hidden"></div>
+
+  <!-- Steering (left) -->
+  <div id="steerControls">
+    <button id="btnLeft" class="ctl-btn steer-btn" type="button" aria-label="Steer left">◀</button>
+    <button id="btnRight" class="ctl-btn steer-btn" type="button" aria-label="Steer right">▶</button>
+  </div>
+
+  <!-- Pedals + off-road tools (right) -->
+  <div id="pedalControls">
+    <div id="toolControls">
+      <button id="btn4wd" class="ctl-btn tool-btn" type="button">4WD<br><small id="wdState">OFF</small></button>
+      <button id="btnWinch" class="ctl-btn tool-btn" type="button">🪝<br><small>WINCH</small></button>
+    </div>
+    <button id="btnBrake" class="ctl-btn pedal-btn brake" type="button">BRAKE<br><small>REVERSE</small></button>
+    <button id="btnGas" class="ctl-btn pedal-btn gas" type="button">GAS<br><small>▲▲▲</small></button>
+  </div>
+
+  <div id="speedo">
+    <div id="speedValue">0</div>
+    <div id="speedUnit">km/h</div>
+    <div id="gearBox"><span id="gear">N</span> • <span id="driveMode">2WD</span></div>
+  </div>
+</div>
+
+<div id="loading">Loading Ahmedabad…</div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>
