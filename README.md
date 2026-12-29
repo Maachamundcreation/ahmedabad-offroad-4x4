@@ -25,7 +25,12 @@ You can also use **Add to Home Screen** in your mobile browser — the included
 - **SG Highway** and **SP Ring Road** — connected road loops with English/Gujarati
   signboards (Riverfront / રિવરફ્રન્ટ, SG Highway / એસ.જી. હાઇવે, SP Ring Road, Bopal Off-Road / બોપલ)
 - **Bopal dirt hills** — bumpy ramps, slopes and mud pits
-- **Monsoon Mode 🌧️** — rain particles, darker sky, slippery terrain, headlights on
+- **HDR lighting presets ☀️/🌅/🌧️** — ACES filmic tone mapping + PMREM environment
+  (1K HDRI with procedural HDR sky fallback) and PBR materials: glossy clearcoat SUV
+  paint, reflective river/mud puddles, semi-metallic Atal Bridge steel
+  - ☀️ **Ahmedabad Noon** — bright daylight, exposure 1.15
+  - 🌅 **Riverfront Sunset** — golden-hour light, exposure 1.05
+  - 🌧️ **Monsoon Overcast** — rain, wet reflective roads, glowing headlights, exposure 0.85
 
 ## 🎮 Gameplay
 
@@ -49,7 +54,7 @@ You can also use **Add to Home Screen** in your mobile browser — the included
 | 4WD | 4WD button | `F` |
 | Winch | 🪝 button | `R` |
 | Camera | 📷 button | `C` |
-| Monsoon | 🌧️ button | `M` |
+| Lighting presets | ☀️/🌅/🌧️ button | `M` or `L` |
 | Headlights | 💡 button | `H` |
 
 Multi-touch is supported (steer + gas together), with no browser zoom/scroll.
