@@ -370,10 +370,11 @@ function buildingTexture(base) {
     }
   });
 }
-function blobShadowTexture() {
+function blobShadowTexture(alpha = 0.5) {
   return canvasTexture(128, 128, (g) => {
     const grad = g.createRadialGradient(64, 64, 6, 64, 64, 62);
-    grad.addColorStop(0, 'rgba(0,0,0,0.5)');
+    grad.addColorStop(0, `rgba(0,0,0,${alpha})`);
+    grad.addColorStop(0.55, `rgba(0,0,0,${alpha * 0.55})`);
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
   });
@@ -885,8 +886,8 @@ function buildSUV() {
     hub.rotation.z = Math.PI / 2;
     spin.add(tyre); spin.add(hub);
     pivot.add(spin);
-    body.add(pivot);
-    wheels.push({ pivot, spin, front: wp.front });
+    car.add(pivot); // NOT body: suspension bounce must never lift the tyres
+    wheels.push({ pivot, spin, front: wp.front, x: wp.x, z: wp.z });
   }
   // Spare wheel on the back
   const spare = new THREE.Mesh(tyreGeo, tyreMat);
@@ -894,17 +895,35 @@ function buildSUV() {
   spare.position.set(0, 1.35, -2.55);
   body.add(spare);
 
-  // Blob shadow (cheap, no shadow maps)
-  const blob = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.4, 5.6),
-    new THREE.MeshBasicMaterial({ map: blobShadowTexture(), transparent: true, depthWrite: false })
+  // Contact shadows (cheap, no shadow maps): a soft shadow under the body
+  // plus a small dark shadow under each tyre. All children of the car group,
+  // so they move/turn with the car; heights are set per-frame in
+  // updateCarVisual so each tyre shadow sits exactly on the ground.
+  const bodyShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.9, 6.1),
+    new THREE.MeshBasicMaterial({
+      map: blobShadowTexture(0.42), transparent: true, opacity: 0.85, depthWrite: false,
+    })
   );
-  blob.rotation.x = -Math.PI / 2;
-  blob.position.y = 0.06;
-  car.add(blob);
+  bodyShadow.rotation.x = -Math.PI / 2;
+  bodyShadow.position.y = 0.045;
+  bodyShadow.renderOrder = 3;
+  car.add(bodyShadow);
+  const tyreShadowMat = new THREE.MeshBasicMaterial({
+    map: blobShadowTexture(0.8), transparent: true, opacity: 0.9, depthWrite: false,
+  });
+  const tyreShadowGeo = new THREE.PlaneGeometry(0.95, 1.3);
+  const tyreShadows = wheels.map((w) => {
+    const sh = new THREE.Mesh(tyreShadowGeo, tyreShadowMat);
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.set(w.x, 0.055, w.z);
+    sh.renderOrder = 4;
+    car.add(sh);
+    return sh;
+  });
 
   scene.add(car);
-  return { car, body, wheels, headlight, headMat, tailMat, headGlowMat, tailGlowMat };
+  return { car, body, wheels, bodyShadow, tyreShadows, headlight, headMat, tailMat, headGlowMat, tailGlowMat };
 }
 const suv = buildSUV();
 
@@ -1455,25 +1474,51 @@ function updateWinch(dt) {
 /* ============================================================
    Car visuals, camera, checkpoints
 ============================================================ */
-function updateCarVisual(dt, surfName, elapsed) {
-  const y = terrainHeight(state.x, state.z);
-  suv.car.position.set(state.x, y, state.z);
-  suv.car.rotation.y = state.heading;
+/* Exact ground height under a point: road planes sit a few cm above the
+   terrain, so on asphalt the tyre must rest on the road surface itself. */
+function groundHeightAt(x, z) {
+  if (surfaceAt(x, z) === 'asphalt') {
+    if (Math.abs(Math.abs(x) - 38.5) < 1.6) return 0.06;              // footpath
+    if (Math.abs(z - 120) < 8.5 || Math.abs(z + 140) < 8.5) return 0.07; // connectors
+    return 0.04;
+  }
+  return terrainHeight(x, z);
+}
 
-  // Pitch / roll from terrain slope + suspension bounce
-  const fwdX = Math.sin(state.heading), fwdZ = Math.cos(state.heading);
-  const hF = terrainHeight(state.x + fwdX * 2.2, state.z + fwdZ * 2.2);
-  const hB = terrainHeight(state.x - fwdX * 2.2, state.z - fwdZ * 2.2);
-  const hR = terrainHeight(state.x + fwdZ * 1.1, state.z - fwdX * 1.1);
-  const hL = terrainHeight(state.x - fwdZ * 1.1, state.z + fwdX * 1.1);
+function updateCarVisual(dt, surfName, elapsed) {
+  // Plant every tyre exactly on the ground: sample the ground under each
+  // wheel, set the car height to their average, then offset each wheel (and
+  // its contact shadow) by its own ground difference. Tyre bottoms then sit
+  // at ground height on road, dirt and slopes alike — no floating, no sinking.
+  const cosH = Math.cos(state.heading), sinH = Math.sin(state.heading);
+  const fwdX = sinH, fwdZ = cosH;
+  const wheelGround = suv.wheels.map((w) => groundHeightAt(
+    state.x + w.x * cosH + w.z * sinH,
+    state.z - w.x * sinH + w.z * cosH
+  ));
+  const avgGround = wheelGround.reduce((a, b) => a + b, 0) / wheelGround.length;
+  suv.car.position.set(state.x, avgGround, state.z);
+  suv.car.rotation.y = state.heading;
+  suv.wheels.forEach((w, i) => {
+    w.pivot.position.y = 0.52 + (wheelGround[i] - avgGround);
+    suv.tyreShadows[i].position.y = (wheelGround[i] - avgGround) + 0.055;
+  });
+  suv.bodyShadow.position.y = (Math.max(...wheelGround) - avgGround) + 0.045;
+
+  // Body pitch / roll from the four wheel heights + suspension bounce
+  // (body only — the tyres stay planted)
+  const hF = (wheelGround[0] + wheelGround[1]) / 2;
+  const hB = (wheelGround[2] + wheelGround[3]) / 2;
+  const hL = (wheelGround[0] + wheelGround[2]) / 2;
+  const hR = (wheelGround[1] + wheelGround[3]) / 2;
   const rough = (surfName === 'dirt' || surfName === 'sand' || surfName === 'grass')
     ? clamp(Math.abs(state.speed) / 26, 0, 1) : 0;
   state.bounce = Math.max(0, state.bounce - dt * 2.4);
-  const bounceY = Math.sin(elapsed * 26) * 0.055 * rough + Math.sin(elapsed * 40) * 0.12 * state.bounce;
+  const bounceY = Math.sin(elapsed * 26) * 0.04 * rough + Math.sin(elapsed * 40) * 0.08 * state.bounce;
   suv.body.position.y = bounceY;
-  suv.body.rotation.x = clamp(Math.atan2(hB - hF, 4.4), -0.5, 0.5)
+  suv.body.rotation.x = clamp(Math.atan2(hB - hF, 3.1), -0.5, 0.5)
     + (input.gas ? -0.022 : 0) + (input.brake && state.speed > 2 ? 0.03 : 0);
-  suv.body.rotation.z = clamp(Math.atan2(hL - hR, 2.2), -0.45, 0.45)
+  suv.body.rotation.z = clamp(Math.atan2(hR - hL, 2.04), -0.45, 0.45)
     + state.steer * clamp(Math.abs(state.speed) / 40, 0, 1) * 0.05;
 
   // Wheels: spin + front steering
@@ -1492,13 +1537,13 @@ function updateCarVisual(dt, surfName, elapsed) {
     for (let i = 0; i < n; i++) {
       spawnDust(
         state.x - fwdX * 1.8 + (Math.random() - 0.5) * 1.8,
-        y + 0.25,
+        avgGround + 0.25,
         state.z - fwdZ * 1.8 + (Math.random() - 0.5) * 1.8,
         0.7, muddy ? 3.4 : 1.8, muddy
       );
     }
   } else if (speedAbs > 16 && state.monsoon) {
-    spawnDust(state.x - fwdX * 1.8, y + 0.2, state.z - fwdZ * 1.8, 1.4, 1.2, false);
+    spawnDust(state.x - fwdX * 1.8, avgGround + 0.2, state.z - fwdZ * 1.8, 1.4, 1.2, false);
   }
 }
 
