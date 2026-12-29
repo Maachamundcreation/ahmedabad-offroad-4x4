@@ -884,15 +884,30 @@ function proceduralEnvironment(preset) {
   dome.geometry.dispose(); skyMat.dispose();
   return rt;
 }
+const envCache = {}; // preset name -> PMREM render target (generated once)
 function applyEnvironment(presetName) {
-  if (presetName === 'noon' && hdriEnvTexture) {
-    scene.environment = hdriEnvTexture;
-    return;
+  try {
+    if (presetName === 'noon' && hdriEnvTexture) {
+      scene.environment = hdriEnvTexture;
+      return;
+    }
+    if (!envCache[presetName]) {
+      envCache[presetName] = proceduralEnvironment(LIGHTING_PRESETS[presetName]);
+    }
+    scene.environment = envCache[presetName].texture;
+    proceduralEnvRT = envCache[presetName];
+  } catch (e) {
+    // Environment is an enhancement only — lights alone must keep the game running
+    scene.environment = null;
   }
-  const rt = proceduralEnvironment(LIGHTING_PRESETS[presetName]);
-  scene.environment = rt.texture;
-  if (proceduralEnvRT) proceduralEnvRT.dispose();
-  proceduralEnvRT = rt;
+}
+function applyEnvironmentDeferred(presetName) {
+  // Never block first frame / loading on PMREM generation (weak GPUs)
+  if (envCache[presetName] || (presetName === 'noon' && hdriEnvTexture)) {
+    applyEnvironment(presetName);
+  } else {
+    setTimeout(() => { if (state.lighting === presetName) applyEnvironment(presetName); }, 60);
+  }
 }
 function loadHDRI() {
   // Lightweight 1K HDRI via jsDelivr (CORS-enabled). Any failure silently
@@ -900,11 +915,13 @@ function loadHDRI() {
   new RGBELoader().load(
     'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/equirectangular/venice_sunset_1k.hdr',
     (tex) => {
-      tex.mapping = THREE.EquirectangularReflectionMapping;
-      const rt = pmrem.fromEquirectangular(tex);
-      hdriEnvTexture = rt.texture;
-      tex.dispose();
-      if (state.lighting === 'noon') scene.environment = hdriEnvTexture;
+      try {
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        const rt = pmrem.fromEquirectangular(tex);
+        hdriEnvTexture = rt.texture;
+        tex.dispose();
+        if (state.lighting === 'noon') scene.environment = hdriEnvTexture;
+      } catch (e) { /* keep procedural environment */ }
     },
     undefined,
     () => { /* fallback: procedural environment already active */ }
@@ -920,7 +937,7 @@ function applyPreset(name, instant = false) {
   state.monsoon = name === 'monsoon';
   lightingTarget = preset;
   rain.points.visible = state.monsoon;
-  applyEnvironment(name);
+  applyEnvironmentDeferred(name);
   // Wet-surface PBR response
   const wet = state.monsoon;
   for (const m of roadMaterials) { m.roughness = wet ? 0.32 : 0.9; m.envMapIntensity = wet ? 1.1 : 0.45; }
@@ -1397,9 +1414,9 @@ $('freeRoamBtn').addEventListener('click', () => {
   toast('🏙️ Free Roam — Ahmedabad tamaru chhe!', 2600);
 });
 
-applyPreset('noon', true); // HDR environment + ACES exposure 1.15
-loadHDRI(); // async upgrade; procedural sky is the instant fallback
+applyPreset('noon', true); // ACES exposure 1.15; environment generated deferred
 updateMissionHUD();
 drawMinimap();
 $('loading').style.display = 'none';
-animate();
+animate(); // first frame first — HDR environment pops in right after
+setTimeout(loadHDRI, 400); // async HDRI upgrade; procedural sky is the fallback

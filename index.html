@@ -102,6 +102,16 @@
 </div>
 
 <div id="loading">Loading Ahmedabad…</div>
+<script>
+  // Surface any startup error on-screen instead of a silent stuck Loading pill
+  window.addEventListener('error', function (e) {
+    var el = document.getElementById('loading');
+    if (el && el.style.display !== 'none') {
+      el.textContent = '⚠️ ' + (e.message || 'Failed to load game files');
+      el.style.background = 'rgba(120,20,20,.92)';
+    }
+  }, true);
+</script>
 
 <script type="module" src="game.js"></script>
 </body>
