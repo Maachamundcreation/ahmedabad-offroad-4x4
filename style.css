@@ -85,6 +85,8 @@ html, body {
   background:rgba(5,30,22,.78); color:#fff; font-size:20px; cursor:pointer; touch-action:none;
 }
 .icon-btn.active { background:#f57c00; border-color:#ffc400; }
+#lightingBtn { transition:background .3s ease, border-color .3s ease; }
+#lightingBtn.active { background:linear-gradient(180deg,#fb8c00,#6a1b9a); border-color:#ffd54f; }
 #fpsBox { color:#fff; font-size:11px; font-weight:800; background:rgba(0,0,0,.45); padding:2px 8px; border-radius:999px; }
 
 #toast {

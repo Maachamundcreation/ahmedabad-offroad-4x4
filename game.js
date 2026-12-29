@@ -1,6 +1,7 @@
 // Ahmedabad Off-Road 4x4 — mobile-first 3D off-road driving game
 // Vanilla JS + Three.js (ES module via CDN importmap). No build step.
 import * as THREE from 'three';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 /* ============================================================
    Helpers / constants
@@ -102,6 +103,8 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; // HDR filmic tone mapping
+renderer.toneMappingExposure = 1.1; // adjusted per lighting preset (1.15 / 1.05 / 0.85)
 renderer.shadowMap.enabled = false; // blob shadows only -> mobile 60 FPS
 
 const scene = new THREE.Scene();
@@ -172,16 +175,24 @@ function blobShadowTexture() {
   });
 }
 
+// Materials whose roughness changes when it rains (wet reflections)
+const roadMaterials = [];
+let terrainMaterial = null;
+let puddleMaterial = null;
 const MAT = {
-  asphalt: new THREE.MeshLambertMaterial({ map: roadTexture() }),
-  promenade: new THREE.MeshLambertMaterial({ color: 0x9e9e9e }),
-  water: new THREE.MeshLambertMaterial({ color: 0x2e7fb8, transparent: true, opacity: 0.82 }),
-  trunk: new THREE.MeshLambertMaterial({ color: 0x6d4c2f }),
-  leaf: new THREE.MeshLambertMaterial({ color: 0x2e7d32 }),
-  leaf2: new THREE.MeshLambertMaterial({ color: 0x43a047 }),
-  pole: new THREE.MeshLambertMaterial({ color: 0x546e7a }),
-  white: new THREE.MeshLambertMaterial({ color: 0xf5f5f5 }),
+  asphalt: new THREE.MeshStandardMaterial({ map: roadTexture(), roughness: 0.9, metalness: 0.0, envMapIntensity: 0.45 }),
+  promenade: new THREE.MeshStandardMaterial({ color: 0x9e9e9e, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.4 }),
+  water: new THREE.MeshStandardMaterial({
+    color: 0x2e7fb8, roughness: 0.15, metalness: 0.1, envMapIntensity: 1.5,
+    transparent: true, opacity: 0.85,
+  }),
+  trunk: new THREE.MeshStandardMaterial({ color: 0x6d4c2f, roughness: 0.95, envMapIntensity: 0.35 }),
+  leaf: new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.95, envMapIntensity: 0.35 }),
+  leaf2: new THREE.MeshStandardMaterial({ color: 0x43a047, roughness: 0.95, envMapIntensity: 0.35 }),
+  pole: new THREE.MeshStandardMaterial({ color: 0x546e7a, roughness: 0.45, metalness: 0.7, envMapIntensity: 0.9 }),
+  white: new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.6, envMapIntensity: 0.5 }),
 };
+roadMaterials.push(MAT.promenade);
 const colliders = []; // {x,z,r} simple circle colliders (buildings, trees, poles)
 
 /* ============================================================
@@ -211,7 +222,10 @@ function buildTerrain() {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  terrainMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.4,
+  });
+  const ground = new THREE.Mesh(geo, terrainMaterial);
   scene.add(ground);
 
   // Sabarmati water strip in the middle of the dry riverbed
@@ -219,6 +233,17 @@ function buildTerrain() {
   water.rotation.x = -Math.PI / 2;
   water.position.set(0, -1.18, 0);
   scene.add(water);
+  // Reflective wet-mud puddles over each mud pit (shine in monsoon mode)
+  puddleMaterial = new THREE.MeshStandardMaterial({
+    color: 0x3a2a1a, roughness: 0.3, metalness: 0.05, envMapIntensity: 1.2,
+    transparent: true, opacity: 0.82,
+  });
+  for (const m of MUD_PITS) {
+    const puddle = new THREE.Mesh(new THREE.CircleGeometry(m.r * 0.72, 24), puddleMaterial);
+    puddle.rotation.x = -Math.PI / 2;
+    puddle.position.set(m.x, terrainHeight(m.x, m.z) + 0.09, m.z);
+    scene.add(puddle);
+  }
   return water;
 }
 const waterMesh = buildTerrain();
@@ -233,7 +258,10 @@ function addRoad(cx, cz, w, l, rotY = 0, mat = MAT.asphalt, y = 0.04) {
     tex.needsUpdate = true;
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1, Math.max(1, Math.round(l / 14)));
-    material = new THREE.MeshLambertMaterial({ map: tex });
+    material = new THREE.MeshStandardMaterial({
+      map: tex, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.45,
+    });
+    roadMaterials.push(material);
   }
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), material);
   m.rotation.x = -Math.PI / 2;
@@ -257,7 +285,7 @@ function buildRoads() {
     addRoad(0, cz, 16, 396, Math.PI / 2, MAT.asphalt, 0.07);
     const deck = new THREE.Mesh(
       new THREE.BoxGeometry(58, 1.6, 17),
-      new THREE.MeshLambertMaterial({ color: 0x8d9299 })
+      new THREE.MeshStandardMaterial({ color: 0x8d9299, roughness: 0.85, envMapIntensity: 0.45 })
     );
     deck.position.set(0, -0.85, cz);
     scene.add(deck);
@@ -279,12 +307,14 @@ function buildAtalBridge() {
   const deckY = 6.5, span = 96, z = -60;
   const deck = new THREE.Mesh(
     new THREE.BoxGeometry(span, 0.8, 7),
-    new THREE.MeshLambertMaterial({ color: 0xe8e2d4 })
+    new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.7, envMapIntensity: 0.55 })
   );
   deck.position.set(0, deckY, z);
   g.add(deck);
   const colours = [0xe53935, 0xfb8c00, 0xfdd835, 0x43a047, 0x1e88e5, 0x8e24aa, 0xec407a];
-  const trussMat = colours.map((c) => new THREE.MeshLambertMaterial({ color: c }));
+  const trussMat = colours.map((c) => new THREE.MeshStandardMaterial({
+    color: c, roughness: 0.35, metalness: 0.55, envMapIntensity: 1.1,
+  }));
   // Triangular truss on both sides
   for (const side of [-3.4, 3.4]) {
     for (let i = 0; i < 16; i++) {
@@ -306,14 +336,14 @@ function buildAtalBridge() {
   // Piers in the riverbed + approach ramps
   for (const px of [-28, 0, 28]) {
     const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.0, deckY + 1.6, 8),
-      new THREE.MeshLambertMaterial({ color: 0xb0a696 }));
+      new THREE.MeshStandardMaterial({ color: 0xb0a696, roughness: 0.9, envMapIntensity: 0.4 }));
     pier.position.set(px, deckY / 2 - 0.8, z);
     g.add(pier);
     colliders.push({ x: px, z, r: 2.4 });
   }
   for (const side of [-1, 1]) {
     const ramp = new THREE.Mesh(new THREE.BoxGeometry(26, 0.7, 7),
-      new THREE.MeshLambertMaterial({ color: 0xe8e2d4 }));
+      new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.7, envMapIntensity: 0.55 }));
     ramp.position.set(side * (span / 2 + 11), deckY / 2, z);
     ramp.rotation.z = side * -0.24;
     g.add(ramp);
@@ -327,8 +357,10 @@ buildAtalBridge();
 ============================================================ */
 function buildCity() {
   const bases = ['#e8dcc8', '#d9c7a7', '#cfd8dc', '#f3e5c3', '#e6c9b8', '#c8d6c5'];
-  const mats = bases.map((b) => new THREE.MeshLambertMaterial({ map: buildingTexture(b) }));
-  const roofMat = new THREE.MeshLambertMaterial({ color: 0x8a6d4f });
+  const mats = bases.map((b) => new THREE.MeshStandardMaterial({
+    map: buildingTexture(b), roughness: 0.85, metalness: 0.0, envMapIntensity: 0.5,
+  }));
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x8a6d4f, roughness: 0.95, envMapIntensity: 0.35 });
   let placed = 0, guard = 0;
   while (placed < 85 && guard++ < 900) {
     const x = randRange(-205, 205), z = randRange(-205, 205);
@@ -373,7 +405,7 @@ function buildGreenery() {
     addTree(x, z, randRange(0.8, 1.5));
   }
   // Streetlights along the promenades
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff9c4 });
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff9c4, emissive: 0xfff2b0, emissiveIntensity: 0.7, roughness: 0.4 });
   for (let z = -196; z <= 196; z += 28) {
     for (const x of [-37.5, 37.5]) {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 6, 6), MAT.pole);
@@ -428,10 +460,18 @@ function buildSUV() {
   const car = new THREE.Group();       // position + heading
   const body = new THREE.Group();      // suspension bounce / pitch / roll
   car.add(body);
-  const paint = new THREE.MeshLambertMaterial({ color: 0xe65100 }); // orange
-  const dark = new THREE.MeshLambertMaterial({ color: 0x263238 });
-  const glass = new THREE.MeshLambertMaterial({ color: 0x9fd4e8 });
-  const chrome = new THREE.MeshLambertMaterial({ color: 0xb0bec5 });
+  const paint = new THREE.MeshPhysicalMaterial({ // glossy metallic orange
+    color: 0xe65100, metalness: 0.6, roughness: 0.25, envMapIntensity: 1.4,
+    clearcoat: 0.8, clearcoatRoughness: 0.2,
+  });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x263238, roughness: 0.7, envMapIntensity: 0.6 });
+  const glass = new THREE.MeshPhysicalMaterial({ // reflective tinted windshield
+    color: 0x7fb8cc, metalness: 0.1, roughness: 0.08, envMapIntensity: 1.6,
+    transparent: true, opacity: 0.88,
+  });
+  const chrome = new THREE.MeshStandardMaterial({
+    color: 0xd7e3ea, metalness: 0.95, roughness: 0.18, envMapIntensity: 1.6,
+  });
 
   const lower = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.85, 4.6), paint);
   lower.position.y = 0.95;
@@ -484,8 +524,28 @@ function buildSUV() {
     body.add(decal);
   }
   // Headlights + tail lights
-  const headMat = new THREE.MeshBasicMaterial({ color: 0xfff9c4 });
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0xd32f2f });
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xfff9c4, emissive: 0xffedb5, emissiveIntensity: 0.9, roughness: 0.3,
+  });
+  const tailMat = new THREE.MeshStandardMaterial({
+    color: 0xd32f2f, emissive: 0xff2a1a, emissiveIntensity: 0.8, roughness: 0.3,
+  });
+  // Lightweight additive glow sprites (no extra real lights)
+  const glowTex = blobShadowTexture();
+  const headGlowMat = new THREE.SpriteMaterial({
+    map: glowTex, color: 0xffe9a8, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const tailGlowMat = new THREE.SpriteMaterial({
+    map: glowTex, color: 0xff4030, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  for (const dx of [-0.72, 0.72]) {
+    const hg = new THREE.Sprite(headGlowMat);
+    hg.scale.set(1.5, 1.5, 1); hg.position.set(dx, 1.12, 2.55); body.add(hg);
+    const tg = new THREE.Sprite(tailGlowMat);
+    tg.scale.set(1.1, 1.1, 1); tg.position.set(dx, 1.12, -2.55); body.add(tg);
+  }
   for (const dx of [-0.72, 0.72]) {
     const h = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.1, 12), headMat);
     h.rotation.x = Math.PI / 2; h.position.set(dx, 1.12, 2.34); body.add(h);
@@ -500,7 +560,7 @@ function buildSUV() {
   // Wheels: front pair steers (pivot group), all spin
   const tyreGeo = new THREE.CylinderGeometry(0.52, 0.52, 0.42, 14);
   const hubGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.44, 8);
-  const tyreMat = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
+  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.35 });
   const wheels = [];
   const wheelPos = [
     { x: -1.02, z: 1.55, front: true }, { x: 1.02, z: 1.55, front: true },
@@ -535,7 +595,7 @@ function buildSUV() {
   car.add(blob);
 
   scene.add(car);
-  return { car, body, wheels, headlight };
+  return { car, body, wheels, headlight, headMat, tailMat, headGlowMat, tailGlowMat };
 }
 const suv = buildSUV();
 
@@ -679,7 +739,7 @@ const state = {
   started: false, finished: false,
   x: 30, z: 40, heading: Math.PI,       // spawn on east Riverfront, facing north (-z)
   vx: 0, vz: 0, speed: 0, steer: 0,
-  fourWD: false, monsoon: false, headlights: false,
+  fourWD: false, monsoon: false, headlights: false, lighting: 'noon',
   cameraMode: 0,                        // 0 chase, 1 bonnet, 2 top-down
   checkpoint: 0, time: 0, timerRunning: false,
   winch: null, bounce: 0, wheelSpin: 0,
@@ -712,7 +772,7 @@ function bindTapButton(el, fn) {
 bindTapButton($('btn4wd'), toggle4WD);
 bindTapButton($('btnWinch'), startWinch);
 bindTapButton($('cameraBtn'), cycleCamera);
-bindTapButton($('rainBtn'), toggleMonsoon);
+bindTapButton($('lightingBtn'), cycleLighting);
 bindTapButton($('soundBtn'), toggleSound);
 bindTapButton($('headlightBtn'), toggleHeadlights);
 
@@ -726,7 +786,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyC') cycleCamera();
   if (e.code === 'KeyF') toggle4WD();
   if (e.code === 'KeyR') startWinch();
-  if (e.code === 'KeyM') toggleMonsoon();
+  if (e.code === 'KeyM' || e.code === 'KeyL') cycleLighting();
   if (e.code === 'KeyH') toggleHeadlights();
 });
 window.addEventListener('keyup', (e) => { if (KEYMAP[e.code]) input[KEYMAP[e.code]] = false; });
@@ -756,18 +816,180 @@ function cycleCamera() {
   state.cameraMode = (state.cameraMode + 1) % 3;
   toast(['📷 Chase Camera', '📷 Bonnet View', '📷 Top-Down View'][state.cameraMode], 1400);
 }
-function toggleMonsoon() {
-  state.monsoon = !state.monsoon;
-  $('rainBtn').classList.toggle('active', state.monsoon);
+/* ============================================================
+   HDR environment + dynamic lighting presets
+   ☀️ Ahmedabad Noon -> 🌅 Riverfront Sunset -> 🌧️ Monsoon
+============================================================ */
+const LIGHTING_PRESETS = {
+  noon: {
+    icon: '☀️', label: 'Ahmedabad Noon', exposure: 1.15,
+    sky: 0x87bfe8, fogNear: 90, fogFar: 340,
+    sunColor: 0xfff2d8, sunIntensity: 2.4, sunPos: [120, 180, 60],
+    hemiSky: 0xcfe8ff, hemiGround: 0x8a7a55, hemiIntensity: 0.55,
+    env: { zenith: 0x3d7dc4, horizon: 0xcfe5f2, ground: 0x8a7a55, sun: 0xfff2d8, sunPower: 18 },
+  },
+  sunset: {
+    icon: '🌅', label: 'Riverfront Sunset', exposure: 1.05,
+    sky: 0xf2a65a, fogNear: 70, fogFar: 300,
+    sunColor: 0xff8c3a, sunIntensity: 2.2, sunPos: [-170, 42, -50],
+    hemiSky: 0xffd9b0, hemiGround: 0x6b4a33, hemiIntensity: 0.38,
+    env: { zenith: 0x35507e, horizon: 0xff9a4a, ground: 0x5c4632, sun: 0xff7a26, sunPower: 15 },
+  },
+  monsoon: {
+    icon: '🌧️', label: 'Monsoon Overcast', exposure: 0.85,
+    sky: 0x5a6b7a, fogNear: 45, fogFar: 215,
+    sunColor: 0xbfd4e6, sunIntensity: 0.75, sunPos: [60, 150, 30],
+    hemiSky: 0xaebfcc, hemiGround: 0x4c554e, hemiIntensity: 0.65,
+    env: { zenith: 0x5d6d7c, horizon: 0xaebbc4, ground: 0x4c554e, sun: 0xdfeaf2, sunPower: 3 },
+  },
+};
+const PRESET_ORDER = ['noon', 'sunset', 'monsoon'];
+
+// PMREM environment: procedural HDR sky per preset (always works, zero CORS),
+// upgraded with a real 1K HDRI for the noon preset if it loads.
+const pmrem = new THREE.PMREMGenerator(renderer);
+let proceduralEnvRT = null;
+let hdriEnvTexture = null;
+function proceduralEnvironment(preset) {
+  const envScene = new THREE.Scene();
+  const sunDir = new THREE.Vector3(...preset.sunPos).normalize();
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    uniforms: {
+      zenith: { value: new THREE.Color(preset.env.zenith) },
+      horizon: { value: new THREE.Color(preset.env.horizon) },
+      ground: { value: new THREE.Color(preset.env.ground) },
+      sunColor: { value: new THREE.Color(preset.env.sun) },
+      sunDir: { value: sunDir },
+      sunPower: { value: preset.env.sunPower },
+    },
+    vertexShader: `varying vec3 vDir;
+      void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `varying vec3 vDir;
+      uniform vec3 zenith, horizon, ground, sunColor, sunDir;
+      uniform float sunPower;
+      void main(){
+        vec3 d = normalize(vDir);
+        vec3 col = d.y > 0.0
+          ? mix(horizon, zenith, pow(d.y, 0.55))
+          : mix(horizon, ground, pow(-d.y, 0.6));
+        float s = max(dot(d, sunDir), 0.0);
+        col += sunColor * (pow(s, 350.0) * sunPower + pow(s, 8.0) * 0.35); // HDR sun hotspot
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyMat);
+  envScene.add(dome);
+  const rt = pmrem.fromScene(envScene, 0.04);
+  dome.geometry.dispose(); skyMat.dispose();
+  return rt;
+}
+function applyEnvironment(presetName) {
+  if (presetName === 'noon' && hdriEnvTexture) {
+    scene.environment = hdriEnvTexture;
+    return;
+  }
+  const rt = proceduralEnvironment(LIGHTING_PRESETS[presetName]);
+  scene.environment = rt.texture;
+  if (proceduralEnvRT) proceduralEnvRT.dispose();
+  proceduralEnvRT = rt;
+}
+function loadHDRI() {
+  // Lightweight 1K HDRI via jsDelivr (CORS-enabled). Any failure silently
+  // keeps the procedural HDR sky above — the game never breaks.
+  new RGBELoader().load(
+    'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/equirectangular/venice_sunset_1k.hdr',
+    (tex) => {
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      const rt = pmrem.fromEquirectangular(tex);
+      hdriEnvTexture = rt.texture;
+      tex.dispose();
+      if (state.lighting === 'noon') scene.environment = hdriEnvTexture;
+    },
+    undefined,
+    () => { /* fallback: procedural environment already active */ }
+  );
+}
+
+// Smooth preset transitions (colours / exposure / sun lerp over ~1s)
+const lightingCurrent = { exposure: 1.15, sunIntensity: 2.4, hemiIntensity: 0.55, fogNear: 90, fogFar: 340 };
+let lightingTarget = LIGHTING_PRESETS.noon;
+function applyPreset(name, instant = false) {
+  const preset = LIGHTING_PRESETS[name];
+  state.lighting = name;
+  state.monsoon = name === 'monsoon';
+  lightingTarget = preset;
   rain.points.visible = state.monsoon;
-  scene.background.copy(state.monsoon ? SKY_RAIN : SKY_DAY);
+  applyEnvironment(name);
+  // Wet-surface PBR response
+  const wet = state.monsoon;
+  for (const m of roadMaterials) { m.roughness = wet ? 0.32 : 0.9; m.envMapIntensity = wet ? 1.1 : 0.45; }
+  if (terrainMaterial) { terrainMaterial.roughness = wet ? 0.55 : 0.95; terrainMaterial.envMapIntensity = wet ? 0.8 : 0.4; }
+  MAT.water.roughness = wet ? 0.08 : 0.15;
+  if (puddleMaterial) { puddleMaterial.roughness = wet ? 0.12 : 0.3; puddleMaterial.opacity = wet ? 0.96 : 0.82; }
+  // Emissive light glow per preset
+  suv.headMat.emissiveIntensity = wet ? 3.2 : (name === 'sunset' ? 1.9 : 0.9);
+  suv.tailMat.emissiveIntensity = wet ? 2.4 : (name === 'sunset' ? 1.6 : 0.8);
+  // HUD button
+  const btn = $('lightingBtn');
+  btn.textContent = preset.icon;
+  btn.title = `Lighting: ${preset.label}`;
+  btn.classList.toggle('active', name !== 'noon');
+  if (name === 'monsoon' || name === 'sunset') toggleHeadlights(true);
+  else if (state.headlights) toggleHeadlights(false, true);
+  updateLightGlow();
+  if (instant) {
+    lightingCurrent.exposure = preset.exposure;
+    lightingCurrent.sunIntensity = preset.sunIntensity;
+    lightingCurrent.hemiIntensity = preset.hemiIntensity;
+    lightingCurrent.fogNear = preset.fogNear;
+    lightingCurrent.fogFar = preset.fogFar;
+    scene.background.set(preset.sky);
+    scene.fog.color.set(preset.sky);
+    sun.color.set(preset.sunColor);
+    sun.position.set(...preset.sunPos);
+    hemi.color.set(preset.hemiSky);
+    hemi.groundColor.set(preset.hemiGround);
+    renderer.toneMappingExposure = preset.exposure;
+    sun.intensity = preset.sunIntensity;
+    hemi.intensity = preset.hemiIntensity;
+    scene.fog.near = preset.fogNear;
+    scene.fog.far = preset.fogFar;
+  }
+}
+function cycleLighting() {
+  const next = PRESET_ORDER[(PRESET_ORDER.indexOf(state.lighting) + 1) % PRESET_ORDER.length];
+  applyPreset(next);
+  const p = LIGHTING_PRESETS[next];
+  toast(`${p.icon} ${p.label}${next === 'monsoon' ? ' — slippery roads!' : ''}`, 2200);
+  beep(next === 'monsoon' ? 520 : 700, 0.1);
+}
+const _tmpColor = new THREE.Color();
+const _tmpVec = new THREE.Vector3();
+function updateLighting(dt) {
+  const p = lightingTarget;
+  const t = 1 - Math.exp(-3 * dt);
+  lightingCurrent.exposure = lerp(lightingCurrent.exposure, p.exposure, t);
+  lightingCurrent.sunIntensity = lerp(lightingCurrent.sunIntensity, p.sunIntensity, t);
+  lightingCurrent.hemiIntensity = lerp(lightingCurrent.hemiIntensity, p.hemiIntensity, t);
+  lightingCurrent.fogNear = lerp(lightingCurrent.fogNear, p.fogNear, t);
+  lightingCurrent.fogFar = lerp(lightingCurrent.fogFar, p.fogFar, t);
+  renderer.toneMappingExposure = lightingCurrent.exposure;
+  sun.intensity = lightingCurrent.sunIntensity;
+  hemi.intensity = lightingCurrent.hemiIntensity;
+  scene.fog.near = lightingCurrent.fogNear;
+  scene.fog.far = lightingCurrent.fogFar;
+  scene.background.lerp(_tmpColor.set(p.sky), t);
   scene.fog.color.copy(scene.background);
-  scene.fog.near = state.monsoon ? 45 : 90;
-  scene.fog.far = state.monsoon ? 210 : 340;
-  sun.intensity = state.monsoon ? 0.85 : 1.9;
-  hemi.intensity = state.monsoon ? 0.7 : 0.95;
-  if (state.monsoon && !state.headlights) toggleHeadlights(true);
-  toast(state.monsoon ? '🌧️ Monsoon Mode — slippery roads!' : '☀️ Sunny Ahmedabad');
+  sun.color.lerp(_tmpColor.set(p.sunColor), t);
+  hemi.color.lerp(_tmpColor.set(p.hemiSky), t);
+  hemi.groundColor.lerp(_tmpColor.set(p.hemiGround), t);
+  sun.position.lerp(_tmpVec.set(...p.sunPos), t);
+}
+function updateLightGlow() {
+  const base = state.lighting === 'monsoon' ? 0.85 : (state.lighting === 'sunset' ? 0.55 : 0.3);
+  suv.headGlowMat.opacity = state.headlights ? base : 0;
+  suv.tailGlowMat.opacity = state.headlights ? base * 0.65 : 0;
 }
 function toggleSound() {
   audio.muted = !audio.muted;
@@ -775,11 +997,12 @@ function toggleSound() {
   $('soundBtn').classList.toggle('active', audio.muted);
   toast(audio.muted ? '🔇 Engine sound OFF' : '🔊 Engine sound ON', 1400);
 }
-function toggleHeadlights(forceOn = false) {
-  state.headlights = forceOn ? true : !state.headlights;
-  suv.headlight.intensity = state.headlights ? 260 : 0;
+function toggleHeadlights(forceOn = false, forceOff = false) {
+  state.headlights = forceOff ? false : (forceOn ? true : !state.headlights);
+  suv.headlight.intensity = state.headlights ? 320 : 0;
   $('headlightBtn').classList.toggle('active', state.headlights);
-  if (!forceOn) toast(state.headlights ? '💡 Headlights ON' : '💡 Headlights OFF', 1300);
+  updateLightGlow();
+  if (!forceOn && !forceOff) toast(state.headlights ? '💡 Headlights ON' : '💡 Headlights OFF', 1300);
 }
 function nearestRoadPoint(x, z) {
   const candidates = [
@@ -1112,6 +1335,7 @@ function animate() {
     camPos.copy(camera.position);
   }
 
+  updateLighting(dt);
   updateCarVisual(dt, surfName, elapsed);
   if (state.started) updateCamera(dt);
   updateCheckpoints(elapsed);
@@ -1173,6 +1397,8 @@ $('freeRoamBtn').addEventListener('click', () => {
   toast('🏙️ Free Roam — Ahmedabad tamaru chhe!', 2600);
 });
 
+applyPreset('noon', true); // HDR environment + ACES exposure 1.15
+loadHDRI(); // async upgrade; procedural sky is the instant fallback
 updateMissionHUD();
 drawMinimap();
 $('loading').style.display = 'none';
